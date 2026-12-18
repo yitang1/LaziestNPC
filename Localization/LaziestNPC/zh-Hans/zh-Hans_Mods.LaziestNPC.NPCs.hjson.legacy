@@ -1,0 +1,11 @@
+# Census - Town NPC Checklist spawn-condition descriptions.
+# Localization keys are under Mods.LaziestNPC.NPCs.
+
+SpawnConditions: {
+	// BuildNPC: Acquire 4 other townspeople
+	// MaterialNPC: Acquire 5 other townspeople
+	// PotionNPC: Acquire 6 other townspeople
+	// BossNPC: Acquire 7 other townspeople
+	// NatureNPC: Have a {$ItemName.Bass} [i:Bass] in your inventory
+	// OreNPC: Have either {$ItemName.IronOre} [i:IronOre] or {$ItemName.LeadOre} [i:LeadOre] in your inventory
+}

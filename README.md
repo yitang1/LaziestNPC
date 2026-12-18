@@ -1,62 +1,60 @@
+Modified version to add more features and fixes. 
+## Mod: Normal NPC
 
-## Mod：普通的NPC - Normal NPC
- 
-此为Steam上[**tModLoader**](https://store.steampowered.com/app/1281930/tModLoader/)的一个以NPC为核心的辅助类模组（Mod）。
+This is an NPC-focused utility mod for [**tModLoader**](https://store.steampowered.com/app/1281930/tModLoader/) on Steam.
 > [!TIP]
-> 原本是个人自用的Mod。模组创建初衷：  
-> • NPC售卖物品的解锁时期更合理、更准确。  
-> • 支持并适配更多tmod创意工坊的其他Mod。  
+> Originally created for personal use, this mod aims to:
+> • Make the unlock timing for items sold by NPCs more logical and accurate.
+> • Provide support and compatibility for other mods found on the tModLoader Workshop.
 
-> **当前正在制作中......**
+> **Currently under development...**
 
-——————————————————————————————  
-### 下载与安装
-- **直接去创意工坊发布页订阅，自动安装👉** [普通的NPC - Normal NPC](https://steamcommunity.com/sharedfiles/filedetails/?id=3843599832)
+——————————————————————————————
+### Download and Installation
+- **Subscribe via the Steam Workshop page for automatic installation👉** [Normal NPC](https://steamcommunity.com/sharedfiles/filedetails/?id=3843599832)
 
-- **在这里手动下载👉** [LaziestNPC.tmod是Mod文件](https://github.com/yitang1/LaziestNPC/releases)  
+- **Download manually here👉** [LaziestNPC.tmod (Mod file)](https://github.com/yitang1/LaziestNPC/releases)
 
 <details>
-<summary><b>📥【手动安装方法】(必看)</b></summary>
+<summary><b>📥【Manual Installation Instructions】(Must Read)</b></summary>
 
-- **前置：一个叫[Shop Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3012051615)的商店翻页Mod，先安装这个。**  
-或者直接在Steam后台运行时，Win + R 键，然后粘贴下面的指令并回车：  
+- **Prerequisite:** You must first install [Shop Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3012051615), a mod that adds page navigation to NPC shops. **
+Alternatively, while Steam is running, press the Win + R keys, paste the following command, and hit Enter:
 steam://openurl/https://steamcommunity.com/sharedfiles/filedetails/?id=3012051615
 
-- **本Mod安装方法①**  
-打开Steam里的tmodloader，  
-在游戏主界面依次点击—“创意工坊”—“管理模组”(就是平时你查看Mod的模组列表)，  
-最下方中间有一个“打开模组文件夹”，点击后打开文件夹，把下好的Mod放进去即可，  
-注意选择的文件夹是My Games\Terraria\tModLoader\Mods路径的，而不是创意工坊那个。  
-最后记得在“管理模组”里启用。  
+- **Installation Method ①**
+Launch tModLoader via Steam.
+On the main menu, navigate to "Workshop" -> "Manage Mods" (the screen where you view your installed mods).
+At the bottom center, click "Open Mods Folder." Place the downloaded mod file into this folder.
+Ensure you are using the folder located at `My Games\Terraria\tModLoader\Mods`—do not use the Steam Workshop directory.
+Finally, remember to enable the mod within the "Manage Mods" menu.
 
-- **方法②**  
-直接放在 你的电脑 “我的文档”里的My Games\Terraria\tModLoader\Mods文件夹，  
-和上面是同一个位置，把下好的Mod放进去。  
+- **Method ②**
+Place the file directly into the `My Games\Terraria\tModLoader\Mods` folder, located within your computer's "Documents" (My Documents) directory.
+(This is the same location as mentioned above.)
 
-- **方法③**  
-Win+R 输入shell:Personal  
-然后依次打开My Games\Terraria\tModLoader\Mods文件夹，  
-把下好的Mod放进去。  
+- **Method ③**
+Press Win + R and enter `shell:Personal`.
+Then, navigate through the folders: `My Games\Terraria\tModLoader\Mods`.
+Place the downloaded mod file into this folder.
 
 </details>
-——————————————————————————————  
+——————————————————————————————
 
-### Mod核心目标
-添加多名NPC商人以售卖原版和模组中各种各样的物品。  
-
-### 兼容Mod
+### Core Objective of the Mod
+Adds several NPC merchants who sell a wide variety of items, including both vanilla (base game) and modded content. ### Compatible Mods
 <details>
-<summary><b>⚙【点击展开】</b></summary>
+<summary><b>⚙【Click to Expand】</b></summary>
 
-- **Calamity Mod (灾厄)**
-- **Catalyst Mod (灾劫)**
-- **Fargo's Mutant Mod (Fargo突变)**
-- **Fargo's Souls Mod (Fargo魂石)**
-- **Thorium Mod (瑟银)**
-- **LuiAFK Reborn (LuiAFK懒人)**
-- **LuiAFK Reborn DLC (LuiAFK懒人DLC)**
-- **AlchemistNPC Lite (炼金术士NPC)**
-- **Homeward Journey (旅人归途)**
+- **Calamity Mod**
+- **Catalyst Mod**
+- **Fargo's Mutant Mod**
+- **Fargo's Souls Mod**
+- **Thorium Mod**
+- **LuiAFK Reborn**
+- **LuiAFK Reborn DLC**
+- **AlchemistNPC Lite**
+- **Homeward Journey**
 - **……**
 
 </details>

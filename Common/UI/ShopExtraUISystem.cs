@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -78,6 +78,10 @@ namespace LaziestNPC.Common.UI
         //一些条件，例如必须是城镇NPC。
         private bool ShouldShowUI()
         {
+            // DialogueTweak mode uses its own Categories dropdown button instead.
+            if (ModLoader.TryGetMod("DialogueTweak", out _))
+                return false;
+
             if (string.IsNullOrEmpty(Main.npcChatText))
                 return false;
 
@@ -95,6 +99,10 @@ namespace LaziestNPC.Common.UI
         //把UI绘制到NPC对话框之上。
         public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
         {
+            // DialogueTweak mode replaces this legacy side panel with its own dropdown menu.
+            if (ModLoader.TryGetMod("DialogueTweak", out _))
+                return;
+
             int index = layers.FindIndex(layer => layer.Name == "Vanilla: NPC / Sign Dialog");
             if (index == -1)
                 return;

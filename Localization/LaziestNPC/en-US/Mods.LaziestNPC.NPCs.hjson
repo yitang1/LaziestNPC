@@ -72,6 +72,8 @@ BossNPC: {
 		HardSum: Summoning Item(HM)
 		PostMoonSum: Summoning Item(Post-ML)
 	}
+
+	Census.SpawnCondition: Acquire 6 other townspeople
 }
 
 PotionNPC: {
@@ -116,6 +118,8 @@ PotionNPC: {
 		OtherPotion: Other Potions
 		FoodShop: Food Shop
 	}
+
+	Census.SpawnCondition: Acquire 5 other townspeople
 }
 
 MaterialNPC: {
@@ -147,6 +151,8 @@ MaterialNPC: {
 		HardMaterial: HM Material
 		PostMoonMaterial: Post-ML Material
 	}
+
+	Census.SpawnCondition: Acquire 4 other townspeople
 }
 
 BuildNPC: {
@@ -183,6 +189,8 @@ BuildNPC: {
 		ModBlock: Mod Block
 		UtilityBlock: Utility Block
 	}
+
+	Census.SpawnCondition: Acquire 3 other townspeople
 }
 
 NatureNPC: {
@@ -224,6 +232,8 @@ NatureNPC: {
 		CrateShop: Crate Shop
 		AnglerReward: Angler Reward
 	}
+
+	Census.SpawnCondition: Have a {$ItemName.Bass} [i:Bass] in your inventory
 }
 
 OreNPC: {
@@ -260,4 +270,6 @@ OreNPC: {
 		HardAcc: Accessory(HM)
 		PostMoonAcc: Accessory(Post-ML)
 	}
+
+	Census.SpawnCondition: Have either {$ItemName.IronOre} [i:IronOre] or {$ItemName.LeadOre} [i:LeadOre] in your inventory
 }

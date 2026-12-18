@@ -72,6 +72,8 @@ BossNPC: {
 		HardSum: 召唤物品(肉后)
 		PostMoonSum: 召唤物品(月后)
 	}
+
+	// Census.SpawnCondition: Acquire 6 other townspeople
 }
 
 PotionNPC: {
@@ -112,6 +114,8 @@ PotionNPC: {
 		OtherPotion: 其他药水
 		FoodShop: 食物商店
 	}
+
+	// Census.SpawnCondition: Acquire 5 other townspeople
 }
 
 MaterialNPC: {
@@ -143,6 +147,8 @@ MaterialNPC: {
 		HardMaterial: 肉后材料
 		PostMoonMaterial: 月后材料
 	}
+
+	// Census.SpawnCondition: Acquire 4 other townspeople
 }
 
 BuildNPC: {
@@ -175,6 +181,8 @@ BuildNPC: {
 		ModBlock: 模组物块
 		UtilityBlock: 功能物块
 	}
+
+	// Census.SpawnCondition: Acquire 3 other townspeople
 }
 
 NatureNPC: {
@@ -212,6 +220,8 @@ NatureNPC: {
 		CrateShop: 宝匣商店
 		AnglerReward: 渔夫奖励
 	}
+
+	// Census.SpawnCondition: Have a {$ItemName.Bass} [i:Bass] in your inventory
 }
 
 OreNPC: {
@@ -248,4 +258,6 @@ OreNPC: {
 		HardAcc: 配饰(肉后)
 		PostMoonAcc: 配饰(月后)
 	}
+
+	// Census.SpawnCondition: Have either {$ItemName.IronOre} [i:IronOre] or {$ItemName.LeadOre} [i:LeadOre] in your inventory
 }

@@ -1,4 +1,5 @@
-﻿using System;
+
+using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -9,6 +10,8 @@ using Terraria.UI;
 using Terraria.GameContent;
 using Terraria.UI.Chat;
 using Terraria.Localization;
+using ReLogic.Content;
+
 using LaziestNPC.Content.NPCs.TownNPCs;
 using LaziestNPC.Globals.Config;
 
@@ -16,114 +19,182 @@ namespace LaziestNPC.Common.UI
 {
     public class PortraitUISystem : ModSystem
     {
-        //1.跨帧保存
-        //currentPortraitPath 存当前对话该显示哪张肖像图。
-        //lastTalkNPC 记录上一帧正在对话的NPC索引，用来判断“对话是不是刚刚开始”。
+        // ============================================================
+        // 1. Portrait state and caching
+        // ============================================================
+
         private string currentPortraitPath = null;
-        //缓存贴图
         private Texture2D currentPortraitTexture = null;
-        //缓存名字
+
         private string currentNpcName = null;
         private Vector2 currentNameSize;
+
         private int lastTalkNPC = -1;
-        private int portraitAnimTimer = 0; //弹跳计时器
+        private int lastPortraitNpcType = -1;
+        private string lastPortraitModName = null;
+        private int portraitAnimTimer = 0;
 
-        //2.注册绘制层
-        //找到原版对话窗口所在的图层，在它后面插入肖像层。
-        //这样肖像会绘制在对话窗口旁边，且不会挡住对话内容。
-        public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
+        // Terraria 1.4.5 vanilla portrait directory.
+        private const string VanillaPortraitRoot =
+            "Terraria/Images/TownNPCs/Portraits";
+
+        // True only when DialogueTweak confirms that it registered our draw callback.
+        // If the callback cannot be registered, the legacy interface layer is used.
+        private bool dialogueTweakActive;
+
+        // DialogueTweak owns the panel and draws its fallback portrait first.
+        // Our callback then draws its overlay and selected portrait afterwards.
+        public override void PostSetupContent()
         {
-            int dialogIndex = layers.FindIndex(layer => layer.Name == "Vanilla: NPC / Sign Dialog");
-            if (dialogIndex == -1) return;
+            dialogueTweakActive = false;
 
-            layers.Insert(dialogIndex + 1, new LegacyGameInterfaceLayer(
-                "LaziestNPC: NPC Portrait",
-                () => { DrawPortrait(); return true; },
-                InterfaceScaleType.UI));
+            if (Main.dedServ)
+                return;
+
+            if (!ModLoader.TryGetMod("DialogueTweak", out Mod dialogueTweak))
+                return;
+
+            try
+            {
+                object result = dialogueTweak.Call(
+                    "OnPostNPCPortraitDraw",
+                    new Action<SpriteBatch, Color, Rectangle, NPC>(DrawDialogueTweakPortrait)
+                );
+
+                dialogueTweakActive = result is bool registered && registered;
+            }
+            catch (Exception)
+            {
+                // Keep the legacy portrait implementation available if registration fails.
+                dialogueTweakActive = false;
+            }
         }
 
-        //3.主绘制逻辑
+        public override void Unload()
+        {
+            dialogueTweakActive = false;
+        }
+
+        // ============================================================
+        // 2. Interface layer
+        // ============================================================
+
+        public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
+        {
+            // Only suppress the legacy layer when DialogueTweak successfully
+            // registered the callback. An installed but incompatible/failed
+            // DialogueTweak must not leave portraits without a drawing path.
+            if (dialogueTweakActive)
+                return;
+
+            int dialogIndex = layers.FindIndex(
+                layer => layer.Name == "Vanilla: NPC / Sign Dialog"
+            );
+
+            if (dialogIndex == -1)
+                return;
+
+            layers.Insert(dialogIndex + 1,
+                new LegacyGameInterfaceLayer(
+                    "LaziestNPC: NPC Portrait",
+                    () =>
+                    {
+                        DrawPortrait();
+                        return true;
+                    },
+                    InterfaceScaleType.UI
+                )
+            );
+        }
+
+        // ============================================================
+        // 3. Main drawing logic
+        // ============================================================
+
         private void DrawPortrait()
         {
             Player player = Main.LocalPlayer;
 
+            // Portrait display configuration.
             if (!LNPCConfig.Instance.ShowPortrait)
             {
-                currentPortraitPath = null;
-                currentPortraitTexture = null;
-                lastTalkNPC = -1;
-                currentNpcName = null;
-                currentNameSize = Vector2.Zero;
+                ClearPortraitCache();
                 return;
             }
 
-            //(1)：判断对话是否开启
-            //没有对话文本，或者没有和任何NPC对话，就清空缓存，不绘制。
-            //清空缓存是为了下次对话时能重新随机一张肖像。
+            // No active NPC dialogue.
             if (Main.npcChatText == "" || player.talkNPC < 0)
             {
-                currentPortraitPath = null;
-                //清空贴图缓存
-                currentPortraitTexture = null; 
-                lastTalkNPC = -1;
-                //清空名字缓存
-                currentNpcName = null;
-                currentNameSize = Vector2.Zero;
+                ClearPortraitCache();
                 return;
             }
 
             NPC npc = Main.npc[player.talkNPC];
 
-            //(2)：对话刚开始时，随机一次肖像图
-            //player.talkNPC和lastTalkNPC不同，说明玩家刚开始和这个NPC对话。
-            //此时随机一次，把结果存进currentPortraitPath。
-            //之后每帧player.talkNP都不变，不会再触发随机，肖像稳定不闪。
-            if (player.talkNPC != lastTalkNPC)
+            // Select and load a portrait only when dialogue begins
+            // with a different NPC.
+            string currentModName = npc.ModNPC?.Name;
+            if (player.talkNPC != lastTalkNPC ||
+                npc.type != lastPortraitNpcType ||
+                currentModName != lastPortraitModName)
             {
                 currentPortraitPath = PickPortraitPath(npc);
 
-                //一次性请求贴图并缓存
-                if (currentPortraitPath != null)
-                    currentPortraitTexture = ModContent.Request<Texture2D>(
-                        currentPortraitPath,
-                        ReLogic.Content.AssetRequestMode.ImmediateLoad).Value;
-                else
-                    currentPortraitTexture = null;
+                currentPortraitTexture =
+                    LoadPortraitTexture(currentPortraitPath);
 
-                //计算名字和尺寸，只做一次
+                // Cache NPC name.
                 if (npc.ModNPC != null)
-                    currentNpcName = Language.GetTextValue($"Mods.LaziestNPC.NPCs.{npc.ModNPC.Name}.PortraitName");
+                {
+                    currentNpcName = Language.GetTextValue(
+                        $"Mods.LaziestNPC.NPCs.{npc.ModNPC.Name}.PortraitName"
+                    );
+                }
                 else
-                    currentNpcName = npc.HasGivenName ? npc.TypeName + " " + npc.GivenName : npc.TypeName;
+                {
+                    currentNpcName = npc.HasGivenName
+                        ? npc.TypeName + " " + npc.GivenName
+                        : npc.TypeName;
+                }
 
-                currentNameSize = ChatManager.GetStringSize(FontAssets.MouseText.Value, currentNpcName, Vector2.One);
+                currentNameSize = ChatManager.GetStringSize(
+                    FontAssets.MouseText.Value,
+                    currentNpcName,
+                    Vector2.One
+                );
 
                 portraitAnimTimer = 0;
+                lastPortraitNpcType = npc.type;
+                lastPortraitModName = currentModName;
             }
+
             lastTalkNPC = player.talkNPC;
 
-            //(3)：没有对应肖像就不绘制
+            // No matching portrait.
             if (currentPortraitTexture == null)
                 return;
 
-            //(4)：计算对话框位置
-            //这个公式来自原版 DrawNPCChatButtons，会随屏幕宽度自动变化。
-            //dialogLeft 是对话框内容区的左边界，dialogTop 是顶部基准。
+            // --------------------------------------------------------
+            // Dialogue positioning
+            // --------------------------------------------------------
+
             float dialogLeft = 180 + (Main.screenWidth - 800) / 2f;
             float dialogTop = 130;
 
-            //(5)：计算肖像框位置
-            //size 是肖像框边长，gap 是肖像框和对话框之间的间距。
-            //offsetX / offsetY 是手动微调值，用来修正视觉上的偏移。
-
             float size = 112f;
             float gap = 8f;
-            float offsetX = -28f; //负值往左，正值往右
-            float offsetY = -25f; //负值往上，正值往下
 
-            //(6) 计算弹跳偏移
+            float offsetX = -28f;
+            float offsetY = -25f;
+
+            // --------------------------------------------------------
+            // Portrait bounce animation
+            // --------------------------------------------------------
+
             portraitAnimTimer++;
+
             float bounceOffset = 0f;
+
             if (portraitAnimTimer < 20)
             {
                 float t = portraitAnimTimer / 20f;
@@ -138,14 +209,40 @@ namespace LaziestNPC.Common.UI
             float portraitX = dialogLeft - size - gap + offsetX;
             float portraitY = dialogTop + offsetY + bounceOffset;
 
-            //(7)：绘制背景框
-            Texture2D bg = ModContent.Request<Texture2D>("LaziestNPC/Assets/Portraits/PortraitBackground").Value;
-            Main.spriteBatch.Draw(bg,
-                new Rectangle((int)portraitX, (int)portraitY, (int)size, (int)size),
-                Color.White);
+            // --------------------------------------------------------
+            // Use the Terraria 1.4.5 portrait window directly from the
+            // local vanilla asset set, following Boulder Backport's loader path.
+            // The asset is not bundled with LaziestNPC.
+            // --------------------------------------------------------
 
-            //(8)：绘制肖像图
-            //直接使用对话开始时缓存好的贴图，不再每帧请求
+            Texture2D bg;
+            try
+            {
+                bg = ModContent.Request<Texture2D>(
+                    "Terraria/Images/TownNPCs/Portraits/Portrait_Window",
+                    AssetRequestMode.ImmediateLoad
+                ).Value;
+            }
+            catch (Exception)
+            {
+                // The player may not have the Terraria 1.4.5 assets installed.
+                // Do not prevent the portrait itself or dialogue UI from drawing.
+                bg = null;
+            }
+
+            if (bg != null)
+            {
+                Main.spriteBatch.Draw(
+                    bg,
+                    new Rectangle((int)portraitX, (int)portraitY, (int)size, (int)size),
+                    Color.White
+                );
+            }
+
+            // --------------------------------------------------------
+            // Portrait image
+            // --------------------------------------------------------
+
             Texture2D portrait = currentPortraitTexture;
 
             float drawWidth;
@@ -153,169 +250,475 @@ namespace LaziestNPC.Common.UI
             float drawX;
             float drawY;
 
-            if (currentPortraitPath.Contains("/Vanilla/"))
+            if (currentPortraitPath.StartsWith("Terraria/"))
             {
-                //原版肖像：200×200的图，角色占中间100×100。
-                //画成 224×224，角色正好变成112×112，与背景框一致。
+                // Vanilla portraits use 200x200 textures.
+                // The character occupies the central 100x100 area.
                 drawWidth = size * 1.8f;
                 drawHeight = size * 1.8f;
+
                 drawX = portraitX + (size - drawWidth) / 2f;
                 drawY = portraitY + (size - drawHeight) / 2f;
             }
             else
             {
-                //Mod肖像：按原图宽高比计算绘制高度。宽度固定为size，高度按比例换算。
+                // Custom LaziestNPC portraits.
+                // Preserve their original aspect ratio.
                 float ratio = (float)portrait.Height / portrait.Width;
+
                 drawWidth = size;
                 drawHeight = size * ratio;
-                //水平方向和背景框对齐，垂直方向底部对齐背景框底部。
-                //这样如果肖像比框高，超出部分会向上溢出，不会被裁掉。
+
                 drawX = portraitX;
                 drawY = portraitY + size - drawHeight;
             }
 
-            Main.spriteBatch.Draw(portrait,
-                new Rectangle((int)drawX, (int)drawY, (int)drawWidth, (int)drawHeight),
-                Color.White);
+            Main.spriteBatch.Draw(
+                portrait,
+                new Rectangle(
+                    (int)drawX,
+                    (int)drawY,
+                    (int)drawWidth,
+                    (int)drawHeight
+                ),
+                Color.White
+            );
 
-            //(9)：绘制NPC名字
-            //名字显示在肖像框下方，水平居中。
-            string npcName;
-            if (npc.ModNPC != null)
-            {
-                //模组NPC
-                npcName = Language.GetTextValue($"Mods.LaziestNPC.NPCs.{npc.ModNPC.Name}.PortraitName");
-            }
-            else
-            {
-                //原版NPC
-                //TypeName会根据语言环境返回对应的职业名文本，即中文是“向导”，英文是"Guide"
-                //GivenName是NPC的名字，但有些NPC貌似并没有，例如圣诞老人
-                npcName = npc.HasGivenName ? npc.TypeName + " " + npc.GivenName : npc.TypeName;
-            }
-            Vector2 nameSize = ChatManager.GetStringSize(FontAssets.MouseText.Value, npcName, Vector2.One);
+            // --------------------------------------------------------
+            // NPC name
+            // --------------------------------------------------------
+
             float nameX = portraitX + (size - currentNameSize.X) / 2f;
             float nameY = portraitY + size + 2f;
-            Utils.DrawBorderString(Main.spriteBatch, currentNpcName, new Vector2(nameX, nameY), Color.White);
+
+            Utils.DrawBorderString(
+                Main.spriteBatch,
+                currentNpcName,
+                new Vector2(nameX, nameY),
+                Color.White
+            );
         }
+
+        // DialogueTweak 1.4.4 calls this after drawing its NPC portrait.
+        // Its Rectangle argument is the whole dialogue panel. Draw the
+        // DialogueTweak overlay over its fallback portrait, then our portrait
+        // over the overlay so the artwork remains unobstructed.
+        private void DrawDialogueTweakPortrait(
+            SpriteBatch spriteBatch,
+            Color textColor,
+            Rectangle panel,
+            NPC npc)
+        {
+            if (!dialogueTweakActive || !LNPCConfig.Instance.ShowPortrait ||
+                npc == null || !npc.active)
+                return;
+
+            if (npc.ModNPC == null || !ModPortraits.ContainsKey(npc.ModNPC.GetType()))
+                return;
+
+            // Keep the selected portrait stable for the duration of this dialogue.
+            string currentModName = npc.ModNPC.Name;
+            if (Main.LocalPlayer.talkNPC != lastTalkNPC ||
+                npc.type != lastPortraitNpcType ||
+                currentModName != lastPortraitModName)
+            {
+                currentPortraitPath = PickPortraitPath(npc);
+                currentPortraitTexture = LoadPortraitTexture(currentPortraitPath);
+                lastTalkNPC = Main.LocalPlayer.talkNPC;
+                lastPortraitNpcType = npc.type;
+                lastPortraitModName = currentModName;
+            }
+
+            // DialogueTweak's callback provides the complete panel rectangle.
+            // The portrait slot is inset from the panel's top-left corner.
+            const int portraitInset = 16;
+            const int portraitSize = 96;
+            Rectangle portraitArea = new Rectangle(
+                panel.X + portraitInset,
+                panel.Y + portraitInset,
+                portraitSize,
+                portraitSize
+            );
+
+            // This is DialogueTweak's own overlay asset, not a LaziestNPC asset.
+            // It covers DialogueTweak's fallback portrait before custom art is drawn.
+            Texture2D overlay;
+            try
+            {
+                overlay = ModContent.Request<Texture2D>(
+                    "DialogueTweak/Interfaces/Assets/PortraitPanel_Overlay",
+                    AssetRequestMode.ImmediateLoad
+                ).Value;
+            }
+            catch (Exception)
+            {
+                // Do not draw custom art without its expected panel treatment.
+                return;
+            }
+
+            // DialogueTweak draws both panel layers 5 pixels beyond the
+            // portrait slot on every edge. Expand symmetrically so the layers
+            // stay centred while matching DialogueTweak's larger scale.
+            const int panelLayerExpansion = 4;
+            Rectangle overlayArea = new Rectangle(
+                portraitArea.X - panelLayerExpansion,
+                portraitArea.Y - panelLayerExpansion,
+                portraitArea.Width + panelLayerExpansion * 2,
+                portraitArea.Height + panelLayerExpansion * 2
+            );
+            spriteBatch.Draw(overlay, overlayArea, Color.White);
+
+            // DialogueTweak's front layer sits above the overlay but below
+            // LaziestNPC's selected portrait. Request it from DialogueTweak's
+            // own asset collection so the lookup is unambiguously cross-mod.
+            if (ModLoader.TryGetMod("DialogueTweak", out Mod dialogueTweak))
+            {
+                try
+                {
+                    Texture2D front = dialogueTweak.Assets.Request<Texture2D>(
+                        "Interfaces/Assets/PortraitPanel_Front",
+                        AssetRequestMode.ImmediateLoad
+                    ).Value;
+
+                    spriteBatch.Draw(front, overlayArea, Color.White);
+                }
+                catch (Exception)
+                {
+                    // Keep drawing the overlay and custom portrait if the front layer is unavailable.
+                }
+            }
+
+            if (currentPortraitTexture == null)
+                return;
+
+            // Fit custom artwork inside the portrait area while preserving
+            // its aspect ratio. The overlay remains behind the artwork.
+            float scale = Math.Min(
+                (float)portraitArea.Width / currentPortraitTexture.Width,
+                (float)portraitArea.Height / currentPortraitTexture.Height
+            );
+            int drawWidth = (int)(currentPortraitTexture.Width * scale);
+            int drawHeight = (int)(currentPortraitTexture.Height * scale);
+            Rectangle destination = new Rectangle(
+                portraitArea.X + (portraitArea.Width - drawWidth) / 2,
+                portraitArea.Y + (portraitArea.Height - drawHeight) / 2,
+                drawWidth,
+                drawHeight
+            );
+
+            spriteBatch.Draw(currentPortraitTexture, destination, Color.White);
+        }
+
+        // ============================================================
+        // 4. Cache management
+        // ============================================================
+
+        private void ClearPortraitCache()
+        {
+            currentPortraitPath = null;
+            currentPortraitTexture = null;
+
+            lastTalkNPC = -1;
+            lastPortraitNpcType = -1;
+            lastPortraitModName = null;
+
+            currentNpcName = null;
+            currentNameSize = Vector2.Zero;
+        }
+
+        // ============================================================
+        // 5. Texture loading
+        // ============================================================
+
+        private static Texture2D LoadPortraitTexture(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return null;
+
+            try
+            {
+                return ModContent.Request<Texture2D>(
+                    path,
+                    AssetRequestMode.ImmediateLoad
+                ).Value;
+            }
+            catch (Exception)
+            {
+                // Missing vanilla assets can occur if the player
+                // does not have the Terraria 1.4.5 assets installed.
+                // Missing portraits should not crash dialogue UI.
+                return null;
+            }
+        }
+
+        // ============================================================
+        // 6. Vanilla NPC portrait mappings
+        // ============================================================
 
         private static readonly Dictionary<int, string> VanillaPortraits = new()
         {
-            //原版城镇NPC
-            { NPCID.Guide, "Guide" }, //向导
-            { NPCID.Merchant, "Merchant" }, //商人
-            { NPCID.Nurse, "Nurse" }, //护士
-            { NPCID.Demolitionist, "Demolitionist" }, //爆破专家
-            { NPCID.DyeTrader, "DyeTrader" }, //染料商
-            { NPCID.Angler, "Angler" }, //渔夫
-            //{ NPCID.BestiaryGirl, "BestiaryGirl" }, //动物学家
-            { NPCID.Dryad, "Dryad" }, //树妖
-            { NPCID.Painter, "Painter" }, //油漆工
-            { NPCID.Golfer, "Golfer" }, //高尔夫球手
-            { NPCID.ArmsDealer, "ArmsDealer" }, //军火商
-            { NPCID.DD2Bartender, "DD2Bartender" }, //酒馆老板
-            { NPCID.Stylist, "Stylist" }, //发型师
-            { NPCID.GoblinTinkerer, "GoblinTinkerer" }, //哥布林工匠
-            { NPCID.WitchDoctor, "WitchDoctor" }, //巫医
-            { NPCID.Clothier, "Clothier" }, //服装商
-            { NPCID.Mechanic, "Mechanic" }, //机械师
-            { NPCID.PartyGirl, "PartyGirl" }, //派对女孩
-            { NPCID.Wizard, "Wizard" }, //巫师
-            { NPCID.TaxCollector, "TaxCollector" }, //税收官
-            { NPCID.Truffle, "Truffle" }, //松露人
-            { NPCID.Pirate, "Pirate" }, //海盗
-            { NPCID.Steampunker, "Steampunker" }, //蒸汽朋克人
-            { NPCID.Cyborg, "Cyborg" }, //机器侠
-            { NPCID.SantaClaus, "SantaClaus" }, //圣诞老人
-            { NPCID.Princess, "Princess" }, //公主
+            // --------------------------------------------------------
+            // Pre-Hardmode NPCs
+            // --------------------------------------------------------
 
-            { NPCID.TravellingMerchant, "TravellingMerchant" }, //旅商
-            { NPCID.OldMan, "OldMan" }, //老人
-            { NPCID.SkeletonMerchant, "SkeletonMerchant" }, //骷髅商人
+            { NPCID.Guide, "Portrait_Guide" },
+            { NPCID.Merchant, "Portrait_Merchant" },
+            { NPCID.Nurse, "Portrait_Nurse" },
+            { NPCID.Demolitionist, "Portrait_Demolitionist" },
+            { NPCID.DyeTrader, "Portrait_DyeTrader" },
+            { NPCID.Angler, "Portrait_Angler" },
+            { NPCID.Dryad, "Portrait_Dryad" },
+            { NPCID.Painter, "Portrait_Painter" },
+            { NPCID.Golfer, "Portrait_Golfer" },
+            { NPCID.ArmsDealer, "Portrait_ArmsDealer" },
+            { NPCID.DD2Bartender, "Portrait_Tavernkeep" },
+            { NPCID.Stylist, "Portrait_Stylist" },
+            { NPCID.GoblinTinkerer, "Portrait_GoblinTinkerer" },
+            { NPCID.WitchDoctor, "Portrait_WitchDoctor" },
+            { NPCID.Clothier, "Portrait_Clothier" },
+            { NPCID.Mechanic, "Portrait_Mechanic" },
+            { NPCID.PartyGirl, "Portrait_PartyGirl" },
 
-            //城镇史莱姆
-            { NPCID.TownSlimeCopper, "TownSlimeCopper" }, //侍卫史莱姆
-            { NPCID.TownSlimePurple, "TownSlimePurple" }, //笨拙史莱姆
-            { NPCID.TownSlimeBlue, "TownSlimeBlue" }, //书呆子史莱姆
-            { NPCID.TownSlimeRed, "TownSlimeRed" }, //暴躁史莱姆
-            { NPCID.TownSlimeYellow, "TownSlimeYellow" }, //神秘史莱姆
-            { NPCID.TownSlimeOld, "TownSlimeOld" }, //长者史莱姆
-            { NPCID.TownSlimeGreen, "TownSlimeGreen" }, //酷酷史莱姆
-            { NPCID.TownSlimeRainbow, "TownSlimeRainbow" }, //天后史莱姆
+            // --------------------------------------------------------
+            // Hardmode NPCs
+            // --------------------------------------------------------
 
-            /*//城镇宠物
-            { NPCID.TownCat, "TownCat" }, //城镇猫咪
-            { NPCID.TownDog, "TownDog" }, //城镇狗狗
-            { NPCID.TownBunny, "TownBunny" }, //城镇兔兔*/
+            { NPCID.Wizard, "Portrait_Wizard" },
+            { NPCID.TaxCollector, "Portrait_TaxCollector" },
+            { NPCID.Truffle, "Portrait_Truffle" },
+            { NPCID.Pirate, "Portrait_Pirate" },
+            { NPCID.Steampunker, "Portrait_Steampunker" },
+            { NPCID.Cyborg, "Portrait_Cyborg" },
+            { NPCID.SantaClaus, "Portrait_Santa" },
+            { NPCID.Princess, "Portrait_Princess" },
 
+            // --------------------------------------------------------
+            // Other NPCs
+            // --------------------------------------------------------
+
+            { NPCID.TravellingMerchant, "Portrait_TravellingMerchant" },
+            { NPCID.OldMan, "Portrait_OldMan" },
+            { NPCID.SkeletonMerchant, "Portrait_SkeletonMerchant" },
+
+            // --------------------------------------------------------
+            // Town Slimes
+            // --------------------------------------------------------
+
+            { NPCID.TownSlimeCopper, "Portrait_SlimeSquire" },
+            { NPCID.TownSlimePurple, "Portrait_SlimeClumsy" },
+            { NPCID.TownSlimeBlue, "Portrait_SlimeNerdy" },
+            { NPCID.TownSlimeRed, "Portrait_SlimeSurly" },
+            { NPCID.TownSlimeYellow, "Portrait_SlimeMystic" },
+            { NPCID.TownSlimeOld, "Portrait_SlimeElder" },
+            { NPCID.TownSlimeGreen, "Portrait_SlimeCool" },
+            { NPCID.TownSlimeRainbow, "Portrait_SlimeDiva" }
         };
 
-        private static readonly Dictionary<Type, (string BaseName, int Num)> ModPortraits = new()
+        // ============================================================
+        // 7. Town pet variation mappings
+        // ============================================================
+
+        private static readonly string[] CatPortraits =
         {
-            { typeof(BossNPC), ("BossNPC", 2) }, //试炼官
-            { typeof(PotionNPC), ("PotionNPC", 2) }, //酿灵师
-            { typeof(MaterialNPC), ("MaterialNPC", 2) }, //星海商人
-            { typeof(BuildNPC), ("BuildNPC", 2) }, //机枢学者
-            { typeof(NatureNPC), ("NatureNPC", 3) }, //采花匠
-            { typeof(OreNPC), ("OreNPC", 2) }, //收藏家
+            "Portrait_Cat_Siamese",
+            "Portrait_Cat_Black",
+            "Portrait_Cat_Orangetabby",
+            "Portrait_Cat_RussianBlue",
+            "Portrait_Cat_Silver",
+            "Portrait_Cat_White"
         };
 
-        //4.随机选择肖像
-        //对话刚开始时调用一次，返回该NPC本次对话要显示的肖像路径。
-        //每张图等概率。
-        private string PickPortraitPath(NPC npc)
+        private static readonly string[] DogPortraits =
         {
-            //本模组NPC
-            if (npc.ModNPC != null)
+            "Portrait_Dog_Labrador",
+            "Portrait_Dog_PitBull",
+            "Portrait_Dog_Beagle",
+            "Portrait_Dog_Corgi",
+            "Portrait_Dog_Dalmatian",
+            "Portrait_Dog_Husky"
+        };
+
+        private static readonly string[] BunnyPortraits =
+        {
+            "Portrait_Bunny_White",
+            "Portrait_Bunny_Angora",
+            "Portrait_Bunny_Dutch",
+            "Portrait_Bunny_Flemish",
+            "Portrait_Bunny_Lop",
+            "Portrait_Bunny_Silver"
+        };
+
+        private static string GetVariantPortrait(
+            NPC npc,
+            string[] portraits,
+            string fallback)
+        {
+            int index = npc.townNpcVariationIndex;
+
+            if (index < 0 || index >= portraits.Length)
+                return $"{VanillaPortraitRoot}/{fallback}";
+
+            return $"{VanillaPortraitRoot}/{portraits[index]}";
+        }
+
+        // ============================================================
+        // 8. Vanilla portrait selection
+        // ============================================================
+
+        private string PickVanillaPortraitPath(NPC npc)
+        {
+            // --------------------------------------------------------
+            // Zoologist
+            //
+            // Four possible portraits:
+            // Normal
+            // Shimmer
+            // Werefox
+            // Shimmer Werefox
+            //
+            // Uses the same condition priority as Boulder Backport.
+            // --------------------------------------------------------
+
+            if (npc.type == NPCID.BestiaryGirl)
             {
-                if (ModPortraits.TryGetValue(npc.ModNPC.GetType(), out var info))
-                {
-                    int num = Main.rand.Next(info.Num);
-                    return $"LaziestNPC/Assets/Portraits/LNPC/{info.BaseName}_{num}";
-                }
+                bool isLycanthrope =
+                    npc.ShouldBestiaryGirlBeLycantrope();
+
+                bool isShimmered = npc.IsShimmerVariant;
+
+                string zoologistPortraitName;
+
+if (isLycanthrope && isShimmered)
+{
+    zoologistPortraitName = "Portrait_Zoologistb_shimmer";
+}
+else if (isLycanthrope)
+{
+    zoologistPortraitName = "Portrait_Zoologistb";
+}
+else if (isShimmered)
+{
+    zoologistPortraitName = "Portrait_Zoologista_shimmer";
+}
+else
+{
+    zoologistPortraitName = "Portrait_Zoologista";
+}
+
+return $"{VanillaPortraitRoot}/{zoologistPortraitName}";
             }
 
-            //原版NPC
-            if (npc.ModNPC == null)
+            // --------------------------------------------------------
+            // Town Dog
+            // --------------------------------------------------------
+
+            if (npc.type == NPCID.TownDog)
             {
-                //1.城镇宠物：按townNpcVariationIndex映射品种
-                if (npc.type == NPCID.TownCat)
-                {
-                    string[] catBreeds = { "Siamese", "Black", "OrangeTabby", "RussianBlue", "Silver", "White" };
-                    return $"LaziestNPC/Assets/Portraits/Vanilla/TownCat_{catBreeds[npc.townNpcVariationIndex]}";
-                }
-                if (npc.type == NPCID.TownDog)
-                {
-                    string[] dogBreeds = { "Labrador", "PitBull", "Beagle", "Corgi", "Dalmatian", "Husky" };
-                    return $"LaziestNPC/Assets/Portraits/Vanilla/TownDog_{dogBreeds[npc.townNpcVariationIndex]}";
-                }
-                if (npc.type == NPCID.TownBunny)
-                {
-                    string[] bunnyBreeds = { "White", "Angora", "Dutch", "Flemish", "Lop", "Silver"};
-                    return $"LaziestNPC/Assets/Portraits/Vanilla/TownBunny_{bunnyBreeds[npc.townNpcVariationIndex]}";
-                }
-
-                //2.动物学家(正常+兽人化 共四张不同的肖像图)
-                if (npc.type == NPCID.BestiaryGirl)
-                {
-                    bool isWerefox = (Main.moonPhase == 0 || Main.bloodMoon) && !Main.dayTime;
-                    string suffix = npc.IsShimmerVariant ? "_Shimmer" : "";
-
-                    if (isWerefox)
-                        return $"LaziestNPC/Assets/Portraits/Vanilla/BestiaryGirl_Werefox{suffix}";
-
-                    return $"LaziestNPC/Assets/Portraits/Vanilla/BestiaryGirl{suffix}";
-                }
-
-                //3.城镇NPC + 城镇史莱姆
-                if (VanillaPortraits.TryGetValue(npc.type, out string baseName))
-                {
-                    string suffix = npc.IsShimmerVariant ? "_Shimmer" : "";
-                    return $"LaziestNPC/Assets/Portraits/Vanilla/{baseName}{suffix}";
-                }
+                return GetVariantPortrait(
+                    npc,
+                    DogPortraits,
+                    "Portrait_Dog_Labrador"
+                );
             }
+
+            // --------------------------------------------------------
+            // Town Cat
+            // --------------------------------------------------------
+
+            if (npc.type == NPCID.TownCat)
+            {
+                return GetVariantPortrait(
+                    npc,
+                    CatPortraits,
+                    "Portrait_Cat_Black"
+                );
+            }
+
+            // --------------------------------------------------------
+            // Town Bunny
+            // --------------------------------------------------------
+
+            if (npc.type == NPCID.TownBunny)
+            {
+                return GetVariantPortrait(
+                    npc,
+                    BunnyPortraits,
+                    "Portrait_Bunny_Angora"
+                );
+            }
+
+            // --------------------------------------------------------
+            // Standard NPCs and Town Slimes
+            // --------------------------------------------------------
+
+            if (VanillaPortraits.TryGetValue(
+                npc.type,
+                out string portraitName))
+            {
+                bool hasShimmerVariant =
+                    npc.type != NPCID.TownSlimeCopper &&
+                    npc.type != NPCID.TownSlimePurple &&
+                    npc.type != NPCID.TownSlimeBlue &&
+                    npc.type != NPCID.TownSlimeRed &&
+                    npc.type != NPCID.TownSlimeYellow &&
+                    npc.type != NPCID.TownSlimeOld &&
+                    npc.type != NPCID.TownSlimeGreen &&
+                    npc.type != NPCID.TownSlimeRainbow;
+
+                if (hasShimmerVariant && npc.IsShimmerVariant)
+                    portraitName += "_shimmer";
+
+                return $"{VanillaPortraitRoot}/{portraitName}";
+            }
+
             return null;
         }
 
+        // ============================================================
+        // 9. Main portrait selection
+        // ============================================================
+
+        private string PickPortraitPath(NPC npc)
+        {
+            // --------------------------------------------------------
+            // LaziestNPC custom NPC portraits
+            // --------------------------------------------------------
+
+            if (npc.ModNPC != null)
+            {
+                if (ModPortraits.TryGetValue(
+                    npc.ModNPC.GetType(),
+                    out var info))
+                {
+                    int num = Main.rand.Next(info.Num);
+
+                    return
+                        $"LaziestNPC/Assets/Portraits/LNPC/{info.BaseName}_{num}";
+                }
+
+                return null;
+            }
+
+            // --------------------------------------------------------
+            // Terraria vanilla NPC portraits
+            // --------------------------------------------------------
+
+            return PickVanillaPortraitPath(npc);
+        }
+
+        // ============================================================
+        // 10. LaziestNPC custom portrait definitions
+        // ============================================================
+
+        private static readonly Dictionary<Type, (string BaseName, int Num)>
+            ModPortraits = new()
+        {
+            { typeof(BossNPC), ("BossNPC", 2) },
+            { typeof(PotionNPC), ("PotionNPC", 2) },
+            { typeof(MaterialNPC), ("MaterialNPC", 2) },
+            { typeof(BuildNPC), ("BuildNPC", 2) },
+            { typeof(NatureNPC), ("NatureNPC", 3) },
+            { typeof(OreNPC), ("OreNPC", 2) }
+        };
     }
 }
